@@ -1,0 +1,467 @@
+openapi: 3.1.0
+info:
+  title: Local Journal API
+  version: "1.0"
+  description: |
+    Personal journal and current-notes API. Every user has their own
+    database; identity comes from the SSO gateway (`X-Auth-Request-User`),
+    so there are no auth parameters here.
+
+    Conventions:
+    - Errors are RFC 9457 `application/problem+json` with a stable `code`.
+    - Collections are `{ "items": [...], "next_cursor": string|null }`; pass
+      `next_cursor` back as `cursor` for the next page.
+    - Mutable resources have a `version`, sent as a strong `ETag`. Send it
+      back in `If-Match` on PATCH/DELETE; a stale version gets `412` with
+      `code: version_conflict` and `current_version`.
+    - PATCH is partial: only fields present in the body change. Unknown
+      fields are rejected with `422`.
+servers:
+  - url: /api/v1
+paths:
+  /me:
+    get:
+      summary: The signed-in user
+      operationId: getMe
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Problem" }
+  /entries:
+    get:
+      summary: List journal entries, newest first
+      operationId: listEntries
+      parameters:
+        - { name: q, in: query, description: Full-text search (prefix matching, all terms), schema: { type: string } }
+        - { name: tag, in: query, schema: { type: string } }
+        - { name: starred, in: query, schema: { type: boolean } }
+        - { name: from, in: query, description: Inclusive start date, schema: { type: string, format: date } }
+        - { name: to, in: query, description: Inclusive end date, schema: { type: string, format: date } }
+        - { name: month_day, in: query, description: "MM-DD, for 'on this day'", schema: { type: string, pattern: "^\\d{2}-\\d{2}$" } }
+        - { name: trashed, in: query, description: List the trash instead, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: A page of entries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/EntrySummary" } }
+                  next_cursor: { type: [string, "null"] }
+        "422": { $ref: "#/components/responses/Problem" }
+    post:
+      summary: Create an entry
+      operationId: createEntry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EntryInput" }
+      responses:
+        "201":
+          description: Created
+          headers:
+            Location: { schema: { type: string } }
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entry" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /entries/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      summary: Get an entry (including a trashed one)
+      operationId: getEntry
+      parameters:
+        - { name: If-None-Match, in: header, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          headers: { ETag: { schema: { type: string } } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entry" }
+        "304": { description: Not modified }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      summary: Update some fields of an entry
+      operationId: updateEntry
+      parameters:
+        - { $ref: "#/components/parameters/IfMatch" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EntryPatch" }
+      responses:
+        "200":
+          description: Updated
+          headers: { ETag: { schema: { type: string } } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entry" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Move an entry to the trash, or permanently delete a trashed entry
+      operationId: deleteEntry
+      parameters:
+        - { $ref: "#/components/parameters/IfMatch" }
+        - { name: permanent, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Moved to the trash (kept for 30 days)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entry" }
+        "204": { description: Permanently deleted }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+  /entries/{id}/restore:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    post:
+      summary: Restore an entry from the trash
+      operationId: restoreEntry
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Entry" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /trash:
+    delete:
+      summary: Permanently delete everything in the trash
+      operationId: emptyTrash
+      responses:
+        "200":
+          description: Emptied
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: integer } } }
+  /tags:
+    get:
+      summary: Tags in use, most used first
+      operationId: listTags
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties: { tag: { type: string }, count: { type: integer } }
+                  next_cursor: { type: "null" }
+  /calendar:
+    get:
+      summary: Per-day summaries of days with entries (defaults to this month)
+      operationId: getCalendar
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, description: At most a year after from, schema: { type: string, format: date } }
+        - { $ref: "#/components/parameters/Today" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  days: { type: array, items: { $ref: "#/components/schemas/CalendarDay" } }
+        "422": { $ref: "#/components/responses/Problem" }
+  /stats:
+    get:
+      summary: Journal statistics
+      operationId: getStats
+      parameters:
+        - { $ref: "#/components/parameters/Today" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Stats" }
+  /notes:
+    get:
+      summary: List current notes (pinned first, then most recently updated)
+      operationId: listNotes
+      parameters:
+        - { name: archived, in: query, schema: { type: boolean } }
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Note" } }
+                  next_cursor: { type: "null" }
+    post:
+      summary: Create a note
+      operationId: createNote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NoteInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Note" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /notes/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      summary: Get a note
+      operationId: getNote
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Note" }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      summary: Update some fields of a note
+      operationId: updateNote
+      parameters:
+        - { $ref: "#/components/parameters/IfMatch" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotePatch" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Note" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: Permanently delete a note
+      operationId: deleteNote
+      parameters:
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Problem" }
+  /export:
+    get:
+      summary: Download the whole journal
+      operationId: exportJournal
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [json, markdown], default: json } }
+      responses:
+        "200":
+          description: Attachment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Export" }
+            text/markdown: { schema: { type: string } }
+  /import:
+    post:
+      summary: Import a JSON export (records that already exist are skipped)
+      operationId: importJournal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Export" }
+      responses:
+        "200":
+          description: Imported
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries_imported: { type: integer }
+                  notes_imported: { type: integer }
+                  skipped: { type: integer }
+        "422": { $ref: "#/components/responses/Problem" }
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      description: The ETag (version) you last saw, e.g. "3"
+      schema: { type: string }
+    Today:
+      name: today
+      in: query
+      description: The caller's local date, so streaks and "this month" follow their time zone
+      schema: { type: string, format: date }
+  responses:
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          enum: [bad_request, validation_failed, version_conflict, not_found, already_exists, not_in_trash,
+                 unauthenticated, cross_site, unsupported_media_type, too_large, method_not_allowed, internal, error]
+        errors:
+          type: array
+          items:
+            type: object
+            properties: { field: { type: string }, message: { type: string } }
+        current_version: { type: integer }
+    User:
+      type: object
+      properties:
+        user_id: { type: string }
+        email: { type: string }
+        name: { type: string }
+        username: { type: string }
+        picture: { type: string }
+    EntryMeta:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, maxLength: 300 }
+        entry_date: { type: string, format: date }
+        mood: { type: [integer, "null"], minimum: 1, maximum: 5 }
+        starred: { type: boolean }
+        tags: { type: array, items: { type: string } }
+        word_count: { type: integer }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        deleted_at: { type: [string, "null"], format: date-time }
+    Entry:
+      allOf:
+        - { $ref: "#/components/schemas/EntryMeta" }
+        - type: object
+          properties:
+            body: { type: string, description: Markdown, maxLength: 200000 }
+    EntrySummary:
+      allOf:
+        - { $ref: "#/components/schemas/EntryMeta" }
+        - type: object
+          properties:
+            excerpt: { type: string }
+            snippet:
+              type: string
+              description: Search matches are wrapped in U+0002 ... U+0003
+    EntryInput:
+      type: object
+      properties:
+        id: { type: string, format: uuid, description: Optional client-generated ID }
+        title: { type: string }
+        body: { type: string }
+        entry_date: { type: string, format: date, description: Defaults to today }
+        mood: { type: [integer, "null"], minimum: 1, maximum: 5 }
+        starred: { type: boolean }
+        tags: { type: array, items: { type: string }, maxItems: 20 }
+    EntryPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { type: string }
+        body: { type: string }
+        entry_date: { type: string, format: date }
+        mood: { type: [integer, "null"], minimum: 1, maximum: 5 }
+        starred: { type: boolean }
+        tags: { type: array, items: { type: string } }
+    CalendarDay:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        count: { type: integer }
+        words: { type: integer }
+        mood: { type: [number, "null"] }
+    Stats:
+      type: object
+      properties:
+        total_entries: { type: integer }
+        total_words: { type: integer }
+        days_journaled: { type: integer }
+        current_streak: { type: integer }
+        longest_streak: { type: integer }
+        entries_this_month: { type: integer }
+        first_entry_date: { type: [string, "null"], format: date }
+        active_notes: { type: integer }
+    Note:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string, description: Markdown (task lists supported) }
+        color: { $ref: "#/components/schemas/NoteColor" }
+        pinned: { type: boolean }
+        archived: { type: boolean }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    NoteColor:
+      type: string
+      enum: [default, yellow, green, blue, purple, pink, orange]
+    NoteInput:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+        color: { $ref: "#/components/schemas/NoteColor" }
+        pinned: { type: boolean }
+        archived: { type: boolean }
+    NotePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { type: string }
+        body: { type: string }
+        color: { $ref: "#/components/schemas/NoteColor" }
+        pinned: { type: boolean }
+        archived: { type: boolean }
+    Export:
+      type: object
+      required: [format]
+      properties:
+        format: { type: string, const: local-journal }
+        version: { type: integer }
+        exported_at: { type: string, format: date-time }
+        entries: { type: array, items: { $ref: "#/components/schemas/Entry" } }
+        notes: { type: array, items: { $ref: "#/components/schemas/Note" } }

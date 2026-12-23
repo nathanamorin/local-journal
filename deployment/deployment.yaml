@@ -1,0 +1,131 @@
+# Example deployment for local-journal. Adjust hostnames, storage class and
+# the identity gate for your cluster. Identity comes from an SSO proxy in
+# front of the app (e.g. oauth2-proxy as an Istio/Envoy ext_authz provider)
+# injecting X-Auth-Request-User; the app fails closed without it. Only let
+# that proxy reach the Service (NetworkPolicy), or the header can be forged.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: local-journal
+---
+kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: data-volume
+  namespace: local-journal
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: local-journal
+  namespace: local-journal
+  labels:
+    app: local-journal
+spec:
+  replicas: 1
+  # One SQLite writer per database: never run two pods on the volume.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: local-journal
+  template:
+    metadata:
+      labels:
+        app: local-journal
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: local-journal
+          image: ghcr.io/nathanamorin/local-journal:<latest release tag here>
+          env:
+            - name: JOURNAL_DATA_DIR
+              value: /data
+            # - name: JOURNAL_USER_INFO_URL
+            #   value: https://id.example.com/api/oidc/userinfo
+            # - name: JOURNAL_PICTURE_URL
+            #   value: https://id.example.com/api/users/{sub}/profile-picture.png
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: data-volume
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: data-volume
+          persistentVolumeClaim:
+            claimName: data-volume
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: local-journal
+  namespace: local-journal
+  labels:
+    app: local-journal
+spec:
+  selector:
+    app: local-journal
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http
+---
+# Example ingress; put this host behind your SSO proxy.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: local-journal
+  namespace: local-journal
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: "journal.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: local-journal
+                port:
+                  number: 8080
