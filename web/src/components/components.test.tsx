@@ -87,6 +87,15 @@ describe('Markdown', () => {
 })
 
 describe('EntryCard', () => {
+  it('titles an untitled entry with its date', () => {
+    render(
+      <MemoryRouter>
+        <EntryCard entry={{ ...entry({ title: '', entry_date: '2026-12-23' }), excerpt: 'x' } as never} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { level: 3 })).toHaveTextContent(/December 23, 2026/)
+  })
+
   it('shows title, highlighted snippet, tags and mood', () => {
     render(
       <MemoryRouter>

@@ -504,7 +504,7 @@ export default function EntryEditor() {
           className="editor-title"
           value={fields.title}
           onChange={(e) => update({ title: e.target.value })}
-          placeholder="Title"
+          placeholder={isValidISODate(fields.entry_date) ? longDate(fields.entry_date) : 'Title'}
           aria-label="Title"
           maxLength={300}
           readOnly={trashed}

@@ -5,7 +5,7 @@ import { clearAllDrafts } from '../lib/drafts'
 import { invalidate, useResource } from '../lib/resource'
 import type { EntrySummary } from '../lib/types'
 import { shortDate, timeOrDate } from '../lib/dates'
-import { initials, plural } from '../lib/format'
+import { entryTitle, initials, plural } from '../lib/format'
 import { useTheme } from '../lib/theme'
 import { useInstallPrompt } from '../lib/pwa'
 import { ConfirmDialog } from '../components/Dialog'
@@ -51,7 +51,7 @@ function Trash() {
           {items.map((e: EntrySummary) => (
             <li key={e.id}>
               <Link to={`/entries/${e.id}`} className="trash-title">
-                {e.title || e.excerpt || 'Untitled'}
+                {entryTitle(e)}
               </Link>
               <span className="muted trash-meta">
                 {shortDate(e.entry_date)} · deleted {timeOrDate(e.deleted_at!)}
@@ -63,7 +63,7 @@ function Trash() {
                 <button
                   type="button"
                   className="icon-button icon-button-sm"
-                  aria-label={`Delete “${e.title || 'Untitled'}” forever`}
+                  aria-label={`Delete “${entryTitle(e)}” forever`}
                   title="Delete forever"
                   onClick={() => act(() => api.deleteEntryForever(e.id), 'Entry deleted forever')}
                 >

@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import type { EntrySummary } from '../lib/types'
 import { parseISODate, weekdayShort } from '../lib/dates'
-import { moodInfo, plural, snippetParts } from '../lib/format'
+import { entryTitle, moodInfo, plural, snippetParts } from '../lib/format'
 import { Icon } from './Icon'
 
 export function Snippet({ text }: { text: string }) {
@@ -28,8 +28,8 @@ export function EntryCard({ entry, showYear = false }: { entry: EntrySummary; sh
         </div>
         <div className="entry-card-body">
           <h3 className="entry-card-title">
-            <span className="visually-hidden">{entry.entry_date}: </span>
-            {entry.title || <span className="untitled">{entry.excerpt ? 'Untitled' : 'Empty entry'}</span>}
+            {entry.title.trim() && <span className="visually-hidden">{entry.entry_date}: </span>}
+            {entryTitle(entry)}
             {entry.starred && <Icon name="star" size={15} filled className="entry-star" title="Starred" />}
           </h3>
           {preview && <p className="entry-card-excerpt">{preview}</p>}

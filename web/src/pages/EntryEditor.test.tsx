@@ -26,6 +26,7 @@ describe('EntryEditor', () => {
     renderAt(`/entries/${ID}/edit?new=1&date=2026-12-01`, routes)
     const body = await screen.findByRole('textbox', { name: 'Write your entry' })
     expect(screen.getByText('Not saved yet')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveAttribute('placeholder', expect.stringMatching(/December 1, 2026/))
     await user.type(body, 'Dear diary')
     await waitFor(() => expect(writes(calls)).toHaveLength(1), { timeout: 3000 })
     const create = writes(calls)[0]

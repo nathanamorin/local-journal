@@ -3,7 +3,7 @@ import { api, ApiError } from '../lib/api'
 import { invalidate, setCached, useResource } from '../lib/resource'
 import type { Entry } from '../lib/types'
 import { longDate, timeOrDate } from '../lib/dates'
-import { moodInfo, plural } from '../lib/format'
+import { entryTitle, moodInfo, plural } from '../lib/format'
 import { useHotkey } from '../lib/hotkeys'
 import { Icon } from '../components/Icon'
 import { Markdown } from '../components/Markdown'
@@ -86,6 +86,7 @@ export default function EntryView() {
   if (!entry) return null
   const mood = moodInfo(entry.mood)
   const trashed = !!entry.deleted_at
+  const calendarLink = `/calendar?month=${entry.entry_date.slice(0, 7)}&day=${entry.entry_date}`
 
   return (
     <div className="page entry-page">
@@ -137,10 +138,21 @@ export default function EntryView() {
 
       <article className="entry-article">
         <header className="entry-article-header">
-          <p className="eyebrow">
-            <Link to={`/calendar?month=${entry.entry_date.slice(0, 7)}&day=${entry.entry_date}`}>{longDate(entry.entry_date)}</Link>
-          </p>
-          {entry.title && <h1 className="entry-title">{entry.title}</h1>}
+          {entry.title.trim() ? (
+            <>
+              <p className="eyebrow">
+                <Link to={calendarLink}>{longDate(entry.entry_date)}</Link>
+              </p>
+              <h1 className="entry-title">{entry.title}</h1>
+            </>
+          ) : (
+            // Untitled entries are titled by their date.
+            <h1 className="entry-title">
+              <Link to={calendarLink} className="title-link">
+                {entryTitle(entry)}
+              </Link>
+            </h1>
+          )}
           {(mood || entry.tags.length > 0) && (
             <div className="entry-article-meta">
               {mood && (

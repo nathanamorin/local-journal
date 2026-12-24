@@ -1150,10 +1150,13 @@ kbd {
   font-weight: 600;
 }
 
-.untitled {
-  color: var(--muted);
-  font-style: italic;
-  font-weight: 500;
+.title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.title-link:hover {
+  color: var(--accent-ink);
 }
 
 .entry-star {

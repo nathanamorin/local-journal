@@ -1,3 +1,5 @@
+import { longDate } from './dates'
+
 export function plural(n: number, one: string, many = one + 's'): string {
   return `${n.toLocaleString()} ${n === 1 ? one : many}`
 }
@@ -52,4 +54,9 @@ export function dailyPrompt(iso: string): string {
   let h = 0
   for (const c of iso) h = (h * 31 + c.charCodeAt(0)) >>> 0
   return PROMPTS[h % PROMPTS.length]
+}
+
+/** An entry's title, defaulting to its date ("Wednesday, December 23, 2026"). */
+export function entryTitle(e: { title: string; entry_date: string }): string {
+  return e.title.trim() || longDate(e.entry_date)
 }

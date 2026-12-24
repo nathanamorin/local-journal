@@ -63,6 +63,16 @@ test('star, filter by tag, and edit an existing entry', async ({ page, request }
   expect(saved.starred).toBe(true)
 })
 
+test('untitled entries are titled by their date', async ({ page, request }) => {
+  const e = await createEntry(request, { entry_date: '2026-03-14', body: 'No title today' })
+  await page.goto(`/entries/${e.id}`)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Saturday, March 14, 2026')
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Saturday, March 14, 2026' })).toBeVisible()
+  await page.goto(`/entries/${e.id}/edit`)
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveAttribute('placeholder', 'Saturday, March 14, 2026')
+})
+
 test('trash with undo, then restore from settings', async ({ page, request }) => {
   const e = await createEntry(request, { title: 'Throwaway thought', body: 'not sure about this' })
   await page.goto(`/entries/${e.id}`)

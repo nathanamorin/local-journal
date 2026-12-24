@@ -1,4 +1,4 @@
-import { dailyPrompt, initials, moodInfo, plural, snippetParts } from './format'
+import { dailyPrompt, entryTitle, initials, moodInfo, plural, snippetParts } from './format'
 
 describe('format', () => {
   it('pluralizes', () => {
@@ -25,6 +25,11 @@ describe('format', () => {
       { text: 'cat', match: true },
     ])
     expect(snippetParts('plain')).toEqual([{ text: 'plain', match: false }])
+  })
+
+  it('defaults an entry title to its date', () => {
+    expect(entryTitle({ title: 'Trip', entry_date: '2026-12-23' })).toBe('Trip')
+    expect(entryTitle({ title: '  ', entry_date: '2026-12-23' })).toMatch(/December 23, 2026/)
   })
 
   it('picks a stable daily prompt', () => {
